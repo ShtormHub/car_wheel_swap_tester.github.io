@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Car Wheel Swap Tester</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #09090b; color: white; }
+        .wheel-img {
+            position: absolute;
+            cursor: move;
+            user-select: none;
+            /* ВАЖНО: transform теперь будет управляться динамически через JS, чтобы совместить translate и rotate */
+            transform: translate(-50%, -50%);
+            transition: width 0.1s ease, height 0.1s ease;
+            clip-path: circle(50%);
+            object-fit: cover;
+        }
+        #canvas-container { position: relative; min-height: 650px; overflow: hidden; border-radius: 1.5rem; background: #18181b; display: flex; align-items: center; justify-content: center; }
+    </style>
+</head>
+<body class="p-6">
+    <div class="max-w-7xl mx-auto">
+        <div class="mb-8 text-center">
+            <h1 class="text-4xl font-bold mb-2 text-indigo-400">Car Wheel Swap Tester</h1>
+            <p class="text-zinc-400">Перетаскивай диски, меняй размер и вращай их</p>
+        </div>
+
+        <div class="grid lg:grid-cols-3 gap-6">
+            <!-- Панель управления -->
+            <div class="bg-zinc-900 rounded-3xl p-6 space-y-6 shadow-xl border border-zinc-800">
+                <div>
+                    <label class="block text-sm font-medium mb-2 text-zinc-400">Загрузить машину</label>
+                    <input type="file" id="carInput" accept="image/*" class="block w-full text-sm text-zinc-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-500 cursor-pointer" />
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium mb-2 text-zinc-400">Загрузить диски</label>
+                    <input type="file" id="wheelInput" accept="image/*" class="block w-full text-sm text-zinc-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-500 cursor-pointer" />
+                </div>
+
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium mb-2 text-zinc-400">Размер дисков: <span id="sizeValue">180</span>px</label>
+                        <input type="range" id="sizeRange" min="50" max="400" value="180" class="w-full h-2 bg-zinc-700 rounded-lg appearance-none cursor-pointer accent-indigo-500" />
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium mb-2 text-zinc-400">Вращение: <span id="rotateValue">0</span>°</label>
+                        <input type="range" id="rotateRange" min="0" max="360" value="0" class="w-full h-2 bg-zinc-700 rounded-lg appearance-none cursor-pointer accent-indigo-500" />
+                    </div>
+                </div>
+            </div>
+
+            <!-- Область предпросмотра -->
+            <div class="lg:col-span-2">
+                <div id="canvas-container" class="shadow-2xl border border-zinc-800">
+                    <div id="placeholder" class="text-zinc-500 text-xl">Загрузи фото машины для начала</div>
+                    <img id="carDisplay" class="max-h-[650px] object-contain pointer-events-none" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const carInput = document.getElementById('carInput');
+        const wheelInput = document.getElementById('wheelInput');
+        const sizeRange = document.getElementById('sizeRange');
+        const sizeValue = document.getElementById('sizeValue');
+        const rotateRange = document.getElementById('rotateRange');
+        const rotateValue = document.getElementById('rotateValue');
+        const canvasContainer = document.getElementById('canvas-container');
+        const carDisplay = document.getElementById('carDisplay');
+        const placeholder = document.getElementById('placeholder');
+
+        let wheelImageUrl = null;
+        let wheels = [];
+        let activeWheel = null;
+        let currentRotation = 0;
+
+        carInput.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    carDisplay.src = event.target.result;
+                    placeholder.style.display = 'none';
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        wheelInput.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    wheelImageUrl = event.target.result;
+                    createWheels();
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        sizeRange.addEventListener('input', function(e) {
+            const size = e.target.value;
+            sizeValue.textContent = size;
+            wheels.forEach(w => {
+                w.element.style.width = size + 'px';
+                w.element.style.height = size + 'px';
+            });
+        });
+
+        rotateRange.addEventListener('input', function(e) {
+            currentRotation = e.target.value;
+            rotateValue.textContent = currentRotation;
+            updateWheelTransforms();
+        });
+
+        function updateWheelTransforms() {
+            wheels.forEach(w => {
+                // Комбинируем translate для центрирования и rotate для вращения
+                w.element.style.transform = `translate(-50%, -50%) rotate(${currentRotation}deg)`;
+            });
+        }
+
+        function createWheels() {
+            wheels.forEach(w => w.element.remove());
+            wheels = [];
+            if (!wheelImageUrl) return;
+
+            const size = parseInt(sizeRange.value);
+            for (let i = 0; i < 2; i++) {
+                const img = document.createElement('img');
+                img.src = wheelImageUrl;
+                img.className = 'wheel-img shadow-lg'; 
+                img.style.width = size + 'px';
+                img.style.height = size + 'px';
+                const x = 100 + (i * 250);
+                const y = 200;
+                img.style.left = x + 'px';
+                img.style.top = y + 'px';
+                canvasContainer.appendChild(img);
+                wheels.push({ element: img, x: x, y: y });
+                
+                // Сразу применяем текущий угол при создании
+                img.style.transform = `translate(-50%, -50%) rotate(${currentRotation}deg)`;
+
+                img.addEventListener('mousedown', (e) => {
+                    activeWheel = img;
+                    img.style.zIndex = 1000;
+                });
+            }
+        }
+
+        window.addEventListener('mousemove', (e) => {
+            if (!activeWheel) return;
+            const rect = canvasContainer.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            activeWheel.style.left = x + 'px';
+            activeWheel.style.top = y + 'px';
+        });
+
+        window.addEventListener('mouseup', () => {
+            if (activeWheel) {
+                activeWheel.style.zIndex = 1;
+                activeWheel = null;
+            }
+        });
+    </script>
+</body>
+</html>
